@@ -180,6 +180,15 @@ fn main() {
             }
             return;
         }
+        "probe" if !mock && micontrol_core::sysinfo::SysInfo::read().is_tm2121() => {
+            let mut b = micontrol_core::tm2121::Tm2121;
+            println!("бэкенд: {}", b.describe());
+            match b.perf_mode() {
+                Ok(mode) => println!("Режим DPTF: {mode}"),
+                Err(e) => die(e),
+            }
+            return;
+        }
         "probe" => {
             let mut b = direct_backend(mock);
             println!("бэкенд: {}", b.describe());

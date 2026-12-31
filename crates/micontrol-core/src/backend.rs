@@ -7,7 +7,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 use crate::protocol::{
-    self, Op, BUF_LEN, REPLY_ARG, REPLY_ARG2, REPLY_STATUS, STATUS_OK, STATUS_UNSUPPORTED,
+    self, Cmd, Op, PerfMode, BUF_LEN, REPLY_ARG, REPLY_ARG2, REPLY_STATUS, STATUS_OK, STATUS_UNSUPPORTED,
 };
 
 pub const ACPI_CALL_PATH: &str = "/proc/acpi/call";
@@ -56,6 +56,25 @@ pub trait Backend: Send {
     /// Номер последнего WMI-события прошивки (поле `EVFN` устройства `WMID`).
     fn last_event(&mut self) -> Result<u8> {
         Err(Error::Acpi("события прошивки недоступны".into()))
+    }
+
+    /// Сырое значение режима (может быть неизвестным для [`PerfMode`]).
+    fn perf_mode(&mut self) -> Result<u8> {
+        reply_arg(&self.exec(Op::Get, Cmd::PerfMode as u8, 0, 0)?)
+    }
+
+    /// Ставит режим и перечитывает его: прошивка отвечает «успех» и на
+    /// значения, которые не поддерживает (например, 0x01 на RedmiBook 2025).
+    fn set_perf_mode(&mut self, mode: PerfMode) -> Result<()> {
+        self.exec(Op::Set, Cmd::PerfMode as u8, mode.raw(), 0)?;
+        let now = self.perf_mode()?;
+        if now != mode.raw() {
+            return Err(Error::Acpi(format!(
+                "режим «{}» не поддерживается этой моделью (прошивка осталась в 0x{now:02X})",
+                mode.name()
+            )));
+        }
+        Ok(())
     }
 
     /// Вызов с проверкой статуса ответа.
@@ -117,7 +136,7 @@ impl AcpiCall {
     }
 
     /// Одна строка в `/proc/acpi/call` и сырой ответ.
-    fn eval(&self, line: &str) -> Result<String> {
+    pub(crate) fn eval(&self, line: &str) -> Result<String> {
         // acpi_call хранит результат последнего вызова глобально, поэтому
         // запись и чтение должны идти из одного места (демон сериализует вызовы).
         let mut f = fs::OpenOptions::new()

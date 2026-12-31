@@ -114,13 +114,14 @@ ApplicationWindow {
                 onTriggered: ctl.setPerf("turbo")
             }
             Platform.MenuItem {
+                visible: !ctl.tm2121
                 text: "Максимум"; checkable: true; group: trayModes
                 checked: ctl.perfMode === "full_speed"; enabled: ctl.connected
                 onTriggered: ctl.setPerf("full_speed")
             }
             Platform.MenuItem {
                 text: "Полная мощность режимов"; checkable: true
-                visible: ctl.pl1Dtt > 0
+                visible: !ctl.tm2121 && ctl.pl1Dtt > 0
                 checked: ctl.pl1Sync; enabled: ctl.connected
                 onTriggered: ctl.requestPl1Sync(!ctl.pl1Sync)
             }
@@ -181,7 +182,7 @@ ApplicationWindow {
     Timer {
         // Fn+K и питание приходят событиями (listenEvents); микрофон по Fn+F4
         // глушит PipeWire, а частота, температура и мощность меняются сами.
-        interval: win.visible ? 2000 : 5000
+        interval: ctl.tm2121 ? 1000 : (win.visible ? 2000 : 5000)
         running: true
         repeat: true
         triggeredOnStart: true
@@ -437,7 +438,7 @@ ApplicationWindow {
                         spacing: 14
 
                         Label {
-                            text: "Производительность"
+                            text: ctl.tm2121 ? "TM2121 · Intel DPTF · экспериментально" : "Производительность"
                             font.pixelSize: 16
                             font.bold: true
                         }
@@ -452,7 +453,7 @@ ApplicationWindow {
                                     { mode: "balance", show: !ctl.redmibook2025 },
                                     { mode: "auto", show: ctl.redmibook2025 || ctl.perfMode === "auto" },
                                     { mode: "turbo", show: true },
-                                    { mode: "full_speed", show: true }
+                                    { mode: "full_speed", show: !ctl.tm2121 }
                                 ]
 
                                 ModeTile {
@@ -463,7 +464,7 @@ ApplicationWindow {
                                     Layout.preferredWidth: 1
                                     imageSize: 64
                                     image: "img/mode_" + mode + ".svg"
-                                    caption: win.modeTitle[mode]
+                                    caption: win.modeTitle[mode] + (ctl.tm2121 ? " · " + ({ balance: 1, silent: 2, turbo: 3 })[mode] : "")
                                     // Пробел держит высоту плитки, пока лимит режима не известен.
                                     subtitle: win.modePower(mode, ctl.pl1Sync, ctl.acOnline !== 0) || (ctl.pl1Dtt > 0 ? " " : "")
                                     accent: win.modeColor[mode]
@@ -473,7 +474,7 @@ ApplicationWindow {
                                     ToolTip.delay: 400
                                     ToolTip.text: {
                                         if (ctl.pl1Dtt <= 0)
-                                            return win.modeHint[mode];
+                                            return ctl.tm2121 ? "Предварительное название режима EC" : win.modeHint[mode];
                                         const ac = win.modePower(mode, ctl.pl1Sync, true) || "ещё не известно";
                                         const dc = win.modePower(mode, ctl.pl1Sync, false) || "ещё не известно";
                                         return win.modeHint[mode] + "\nЛимит CPU от сети: " + ac + "\nОт батареи: " + dc;
@@ -550,7 +551,7 @@ ApplicationWindow {
 
                         // Полная мощность режимов.
                         RowLayout {
-                            visible: ctl.pl1Dtt > 0
+                            visible: !ctl.tm2121 && ctl.pl1Dtt > 0
                             Layout.fillWidth: true
                             spacing: 10
 
@@ -750,7 +751,7 @@ ApplicationWindow {
 
                         // Выбор лимита.
                         Label {
-                            text: "Заряжать до"
+                            text: ctl.tm2121 ? "Лимит заряда на TM2121 недоступен" : "Заряжать до"
                             font.pixelSize: 15
                             font.bold: true
                         }
@@ -763,7 +764,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 from: 40; to: 100; stepSize: 10
                                 snapMode: Slider.SnapAlways
-                                enabled: ctl.connected
+                                enabled: ctl.connected && !ctl.tm2121
                                 value: batPage.limitPct
                                 onPressedChanged: {
                                     if (pressed)
@@ -850,7 +851,7 @@ ApplicationWindow {
                                     required property var modelData
                                     readonly property bool active: batPage.limitPct === modelData.pct
                                     text: modelData.text
-                                    enabled: ctl.connected
+                                    enabled: ctl.connected && !ctl.tm2121
                                     hoverEnabled: true
                                     implicitWidth: presetText.implicitWidth + 28
                                     implicitHeight: 34
@@ -880,6 +881,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             opacity: 0.7
+                            visible: !ctl.tm2121
                             text: "Зарядка останавливается на выбранном уровне; если заряд уже выше, он не сбрасывается, "
                                 + "а просто расходуется до лимита. Выбор сохраняется и применяется снова после сна и переподключения зарядки."
                                 + (ctl.chargeRaw >= 0 && ctl.chargeLimit === ""
@@ -894,7 +896,7 @@ ApplicationWindow {
                         spacing: 12
 
                         Label {
-                            text: "Микрофон"
+                            text: ctl.tm2121 ? "Индикатор микрофона на TM2121 недоступен" : "Микрофон"
                             font.pixelSize: 16
                             font.bold: true
                         }
@@ -908,7 +910,7 @@ ApplicationWindow {
                                 imageSize: 80
                                 caption: "Выключен"
                                 checked: ctl.micState === 0
-                                enabled: ctl.connected
+                                enabled: ctl.connected && !ctl.tm2121
                                 onClicked: {
                                     checked = Qt.binding(() => ctl.micState === 0);
                                     ctl.setMic(false);
@@ -920,7 +922,7 @@ ApplicationWindow {
                                 imageSize: 80
                                 caption: "Включён"
                                 checked: ctl.micState === 1
-                                enabled: ctl.connected
+                                enabled: ctl.connected && !ctl.tm2121
                                 onClicked: {
                                     checked = Qt.binding(() => ctl.micState === 1);
                                     ctl.setMic(true);
@@ -932,6 +934,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             opacity: 0.7
+                            visible: !ctl.tm2121
                             text: ctl.systemMicMuted < 0
                                 ? "PipeWire не найден: переключается только индикатор на клавише."
                                 : "Глушит микрофон в системе и зажигает индикатор на клавише. Fn+F4 — то же с клавиатуры."

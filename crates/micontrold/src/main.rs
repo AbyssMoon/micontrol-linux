@@ -134,10 +134,15 @@ impl Daemon {
         }
         let mut errors = Vec::new();
         let perf_mode = ok(&mut errors, self.device.perf_mode(), "режим");
-        let mic_enabled = ok(&mut errors, self.device.mic_enabled(), "микрофон");
-        let charge_limit_raw = ok(&mut errors, self.device.charge_limit(), "лимит заряда");
-        // Есть не на всех моделях — ошибку не показываем.
-        let battery_health = self.device.battery_health().ok().filter(|&v| v > 0 && v <= 100);
+        let (mic_enabled, charge_limit_raw, battery_health) = if self.sysinfo.is_tm2121() {
+            (None, None, None)
+        } else {
+            (
+                ok(&mut errors, self.device.mic_enabled(), "микрофон"),
+                ok(&mut errors, self.device.charge_limit(), "лимит заряда"),
+                self.device.battery_health().ok().filter(|&v| v > 0 && v <= 100),
+            )
+        };
         Status {
             backend: self.device.describe(),
             perf_mode,
@@ -184,6 +189,9 @@ impl Daemon {
                 };
             }
             Request::Status => Ok(()),
+            Request::SetPerfMode { mode } if self.sysinfo.is_tm2121() => {
+                self.device.set_perf_mode(mode)
+            }
             Request::SetPerfMode { mode } => self.device.set_perf_mode(mode).map(|()| {
                 self.saved.perf_mode = Some(mode);
                 self.save();
@@ -196,6 +204,9 @@ impl Daemon {
                 })
             }
             Request::SetPl1Sync { enabled } => {
+                if self.sysinfo.is_tm2121() {
+                    return Response::Error { message: "PL1 недоступен на TM2121".into() };
+                }
                 if enabled && power::dtt_pl1().is_none() {
                     return Response::Error {
                         message: "нет intel-rapl-mmio: лимиты DTT недоступны".into(),
@@ -399,8 +410,12 @@ fn main() {
         }
     }
 
+    let sysinfo = SysInfo::read();
+    let tm2121 = !mock && sysinfo.is_tm2121();
     let backend: Box<dyn Backend> = if mock {
         Box::new(Mock::default())
+    } else if tm2121 {
+        Box::new(micontrol_core::tm2121::Tm2121)
     } else {
         match AcpiCall::new(method) {
             Ok(b) => Box::new(b),
@@ -421,7 +436,7 @@ fn main() {
         device: Device::new(backend),
         saved: saved.unwrap_or_default(),
         state_path,
-        sysinfo: SysInfo::read(),
+        sysinfo,
         debug,
         cpu_power_w: None,
         button_presses: 0,
@@ -436,7 +451,13 @@ fn main() {
     }
 
     // Первый запуск: берём лимит, который уже стоит в прошивке, а не сбрасываем его.
-    if first_run {
+    if tm2121 {
+        // Fn+K меняет профиль самостоятельно. Не восстанавливать устаревшие настройки.
+        daemon.saved.perf_mode = None;
+        daemon.saved.charge_limit = ChargeLimit::Off;
+        daemon.saved.pl1_sync = false;
+    }
+    if first_run && !tm2121 {
         if let Ok(limit) = daemon.device.charge_limit() {
             if let Some(limit) = ChargeLimit::from_raw(limit) {
                 log(&format!("первый запуск: лимит заряда из прошивки — «{}»", limit.name()));
@@ -459,7 +480,7 @@ fn main() {
         (power::msr_pl1(), daemon.saved.bios_pl1_uw),
         (Some(msr), Some(bios)) if msr > bios
     );
-    if daemon.saved.pl1_sync || raised {
+    if !tm2121 && (daemon.saved.pl1_sync || raised) {
         daemon.sync_pl1();
     }
 
@@ -478,7 +499,7 @@ fn main() {
         let d = daemon.clone();
         thread::spawn(move || watcher(d));
     }
-    if !mock {
+    if !mock && !tm2121 {
         let d = daemon.clone();
         thread::spawn(move || wmi_events(d));
     }

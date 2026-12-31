@@ -3,7 +3,7 @@
 use std::thread;
 use std::time::Duration;
 
-use crate::backend::{reply_arg, reply_arg2, Backend, Error, Result};
+use crate::backend::{reply_arg2, Backend, Error, Result};
 use crate::protocol::{
     ChargeLimit, Cmd, Op, PerfMode, BATTERY_HEALTH_SUBCMD, CHARGE_SUBCMD, MIC_SUBCMD,
 };
@@ -30,23 +30,12 @@ impl Device {
         self.backend.call(&crate::protocol::build_request(op, cmd, arg, arg2))
     }
 
-    /// Сырое значение режима (может быть неизвестным для [`PerfMode`]).
     pub fn perf_mode(&mut self) -> Result<u8> {
-        reply_arg(&self.backend.exec(Op::Get, Cmd::PerfMode as u8, 0, 0)?)
+        self.backend.perf_mode()
     }
 
-    /// Ставит режим и перечитывает его: прошивка отвечает «успех» и на
-    /// значения, которые не поддерживает (например, 0x01 на RedmiBook 2025).
     pub fn set_perf_mode(&mut self, mode: PerfMode) -> Result<()> {
-        self.backend.exec(Op::Set, Cmd::PerfMode as u8, mode.raw(), 0)?;
-        let now = self.perf_mode()?;
-        if now != mode.raw() {
-            return Err(Error::Acpi(format!(
-                "режим «{}» не поддерживается этой моделью (прошивка осталась в 0x{now:02X})",
-                mode.name()
-            )));
-        }
-        Ok(())
+        self.backend.set_perf_mode(mode)
     }
 
     /// Номер последнего WMI-события (см. [`crate::protocol::EVENT_FN_K`]).

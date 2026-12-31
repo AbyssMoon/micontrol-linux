@@ -37,12 +37,16 @@ cleanup() {
 
 ensure_acpi_call() {
     [ -e /proc/acpi/call ] && return 0
+    # На TM2121 нужен вариант с поддержкой методов без возвращаемого объекта.
+    local ko="$HERE/acpi_call/acpi_call.ko"
+    if [ -f "$ko" ] && grep -iqw TM2121 /sys/class/dmi/id/{board_name,product_sku} 2>/dev/null; then
+        sudo insmod "$ko" && LOADED_MODULE=1 && return 0
+    fi
     # Модуль уже есть в системе (пакет acpi_call) — просто загрузить на время.
     if modinfo acpi_call >/dev/null 2>&1; then
         sudo modprobe acpi_call && LOADED_MODULE=1 && return 0
     fi
     # Модуль, собранный в этой папке (./build-acpi_call.sh).
-    local ko="$HERE/acpi_call/acpi_call.ko"
     if [ -f "$ko" ]; then
         sudo insmod "$ko" && LOADED_MODULE=1 && return 0
     fi

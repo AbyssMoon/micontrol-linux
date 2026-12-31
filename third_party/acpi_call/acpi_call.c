@@ -18,6 +18,8 @@
 #endif
 
 MODULE_LICENSE("GPL");
+MODULE_DESCRIPTION("ACPI method calls via /proc/acpi/call");
+MODULE_VERSION("1.2.2.1");
 
 /* Uncomment the following line to enable debug messages */
 /*
@@ -140,7 +142,11 @@ static void do_acpi_call(const char * method, int argc, union acpi_object *argv)
 
     // reset the result buffer
     *result_buffer = '\0';
-    acpi_result_to_string(buffer.pointer);
+    /* EC query methods such as _Q24 may complete without a return object. */
+    if (buffer.pointer)
+        acpi_result_to_string(buffer.pointer);
+    else
+        strcpy(result_buffer, "0x0");
     kfree(buffer.pointer);
 
 #ifdef DEBUG

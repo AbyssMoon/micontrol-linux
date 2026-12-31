@@ -70,6 +70,7 @@ pub mod qobject {
         #[qproperty(QString, device_info)]
         #[qproperty(bool, is_xiaomi)]
         #[qproperty(bool, redmibook2025)]
+        #[qproperty(bool, tm2121)]
         type Controller = super::ControllerRust;
 
         #[qinvokable]
@@ -154,6 +155,7 @@ pub struct ControllerRust {
     device_info: QString,
     is_xiaomi: bool,
     redmibook2025: bool,
+    tm2121: bool,
 }
 
 impl Default for ControllerRust {
@@ -196,6 +198,7 @@ impl Default for ControllerRust {
             device_info: QString::default(),
             is_xiaomi: false,
             redmibook2025: false,
+            tm2121: false,
         }
     }
 }
@@ -431,6 +434,7 @@ impl qobject::Controller {
         self.as_mut().set_device_info(QString::from(info.as_str()));
         self.as_mut().set_is_xiaomi(i.is_xiaomi());
         self.as_mut().set_redmibook2025(i.is_redmibook_2025());
+        self.as_mut().set_tm2121(i.is_tm2121());
     }
 
     pub fn refresh(mut self: Pin<&mut Self>) {

@@ -8,4 +8,5 @@ pub mod ipc;
 pub mod power;
 pub mod protocol;
 pub mod sysinfo;
+pub mod tm2121;
 pub mod touchpad;
