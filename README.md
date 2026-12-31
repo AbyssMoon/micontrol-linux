@@ -40,6 +40,7 @@ battery charge limit, microphone LED. Rust + Qt 6.*
 |---|---|---|---|
 | REDMI Book Pro 14 2025 | TM2411 | RMAAR4B0P0505 | всё работает |
 | REDMI Book Pro 16 2025 | TM2409 | RMAAR6B0P0707, RMAAR6B0P0808 | всё работает¹ |
+| Xiaomi Book Pro 16 2022 | TM2121 | XMAAD6B0P1717 | [Проверены чтение и переключение трёх профилей в GUI](https://github.com/AbyssMoon/micontrol-linux/issues/3#issuecomment-8245090217) · экспериментальная поддержка |
 
 ¹ Лимиты мощности отличаются от 14-дюймовой модели: от сети DTT даёт 33/49–64/75/95 Вт
 (тихий/авто/турбо/максимум), от батареи — 25/70/70/70 Вт.
