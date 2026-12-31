@@ -1,6 +1,6 @@
 #!/bin/bash
 # Собирает RPM для Fedora → dist/micontrol-<версия>-1.<dist>.x86_64.rpm.
-# Root не нужен; ставить: sudo dnf install dist/micontrol-*.rpm
+# Root не нужен; ставить: sudo dnf install dist/micontrol-*.fc$(rpm -E %fedora).x86_64.rpm
 #
 #   --no-build   взять уже собранную dist/micontrol-portable
 set -euo pipefail
@@ -26,9 +26,11 @@ rpmbuild -bb "$ROOT/packaging/rpm/micontrol.spec" \
     --define "icon $ROOT/crates/micontrol-gui/qml/img/tray_auto.svg" \
     --define "licfile $ROOT/LICENSE"
 
-rm -f "$ROOT"/dist/micontrol-*.rpm
-cp "$TOP"/RPMS/x86_64/micontrol-*.rpm "$ROOT/dist/"
-RPM="$(ls "$ROOT"/dist/micontrol-*.rpm)"
+# В dist могут одновременно лежать пакеты для разных версий Fedora.
+built=("$TOP"/RPMS/x86_64/micontrol-*.rpm)
+[ "${#built[@]}" -eq 1 ] && [ -f "${built[0]}" ] || { echo "Ожидался один RPM в $TOP/RPMS/x86_64" >&2; exit 1; }
+RPM="$ROOT/dist/${built[0]##*/}"
+cp "${built[0]}" "$RPM"
 echo
 echo "Готово: $RPM ($(du -h "$RPM" | cut -f1))"
 echo "Установка: sudo dnf install $RPM"

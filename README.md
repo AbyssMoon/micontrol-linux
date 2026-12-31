@@ -98,12 +98,17 @@ dkms status -m acpi_call           # для каких ядер установл
 Пакеты ставят демон, который запускается при старте системы, значок в трее при входе в сеанс
 и модуль `acpi_call`, который DKMS пересобирает под каждое новое ядро.
 
-**Fedora 44+** (`micontrol-<версия>-1.fc44.x86_64.rpm`):
+**Fedora 44 и 45 (x86_64)**
 
-```sh
-sudo dnf install ./micontrol-*.rpm      # подтянет dkms и kernel-devel
-sudo dnf remove micontrol               # удалить (настройки в /var/lib/micontrol остаются)
-```
+Скачайте RPM для своей версии Fedora. Версию системы можно узнать командой `rpm -E %fedora`.
+
+| Система | Пакет | Команда установки |
+|---|---|---|
+| Fedora 45 | `fc45` | `sudo dnf install ./micontrol-*.fc45.x86_64.rpm` |
+| Fedora 44 | `fc44` | `sudo dnf install ./micontrol-*.fc44.x86_64.rpm` |
+
+DNF установит `dkms` и `kernel-devel`. Для удаления выполните `sudo dnf remove micontrol`.
+Настройки сохранятся в `/var/lib/micontrol`.
 
 **Ubuntu 24.04+, Debian 13+, Linux Mint 22+** (`micontrol_<версия>_amd64.deb`):
 

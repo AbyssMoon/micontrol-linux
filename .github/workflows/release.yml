@@ -1,6 +1,6 @@
 name: Release
 
-# git tag v0.1.0 && git push origin v0.1.0 → релиз с архивом и RPM.
+# git tag v0.1.0 && git push origin v0.1.0 → релиз с архивом, DEB и двумя RPM.
 on:
   push:
     tags: ["v*"]
@@ -51,7 +51,10 @@ jobs:
   rpm:
     needs: portable
     runs-on: ubuntu-24.04
-    container: fedora:44
+    strategy:
+      matrix:
+        fedora: [44, 45]
+    container: fedora:${{ matrix.fedora }}
     steps:
       - name: Инструменты сборки RPM
         run: dnf install -y --setopt=install_weak_deps=False git rpm-build systemd-rpm-macros xz tar
@@ -70,8 +73,9 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: rpm
-          path: dist/micontrol-*.rpm
+          name: rpm-fc${{ matrix.fedora }}
+          path: dist/micontrol-*.fc${{ matrix.fedora }}.x86_64.rpm
+          if-no-files-found: error
 
   release:
     needs: [portable, rpm]
@@ -90,20 +94,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          rpm="$(cd dist && ls micontrol-*.rpm)"
-          deb="$(cd dist && ls micontrol_*_amd64.deb)"
+          version="${GITHUB_REF_NAME#v}"
+          rpm44="micontrol-$version-1.fc44.x86_64.rpm"
+          rpm45="micontrol-$version-1.fc45.x86_64.rpm"
+          deb="micontrol_${version}_amd64.deb"
+          for file in "$rpm44" "$rpm45" "$deb" micontrol-portable.tar.xz; do
+            test -s "dist/$file" || { echo "Не найден $file" >&2; exit 1; }
+          done
           # Раздел «## <версия>» из CHANGELOG.md — что нового для пользователя.
           awk -v v="## ${GITHUB_REF_NAME#v}" '$0 == v {on = 1; next} /^## / {on = 0} on' \
               CHANGELOG.md > notes.md
           [ -s notes.md ] && printf '\n---\n\n' >> notes.md
           cat >> notes.md <<EOF
-          **Fedora (RPM)** — демон при старте системы, трей при входе, \`acpi_call\` через DKMS:
+          Пакеты RPM и DEB запускают демон при старте системы и добавляют значок в трей при входе. DKMS собирает модуль \`acpi_call\`.
+
+          **Fedora 45** — скачайте RPM с пометкой \`fc45\`.
 
           \`\`\`sh
-          sudo dnf install ./$rpm
+          sudo dnf install ./$rpm45
           \`\`\`
 
-          **Ubuntu 24.04+, Debian 13+, Linux Mint 22+ (deb)** — то же самое:
+          **Fedora 44** — скачайте RPM с пометкой \`fc44\`.
+
+          \`\`\`sh
+          sudo dnf install ./$rpm44
+          \`\`\`
+
+          **Ubuntu 24.04+, Debian 13+, Linux Mint 22+ (DEB)**
 
           \`\`\`sh
           sudo apt install ./$deb
@@ -118,5 +135,5 @@ jobs:
 
           С включённым Secure Boot модуль нужно подписать — см. [README](https://github.com/${{ github.repository }}#secure-boot).
           EOF
-          gh release create "$GITHUB_REF_NAME" dist/* \
+          gh release create "$GITHUB_REF_NAME" "dist/$rpm44" "dist/$rpm45" "dist/$deb" dist/micontrol-portable.tar.xz \
             --repo "${{ github.repository }}" --title "MI Control $GITHUB_REF_NAME" --notes-file notes.md

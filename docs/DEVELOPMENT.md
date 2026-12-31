@@ -194,10 +194,19 @@ iasl -d DSDT SSDT*      # затем grep -l WMAA *.dsl
    Обновите `%changelog` в `packaging/rpm/micontrol.spec`.
 3. `git tag vX.Y.Z && git push origin main vX.Y.Z`.
 
-Дальше CI сам: переносная сборка и `.deb` на Ubuntu 24.04 (glibc 2.39 — запускается и на
-дистрибутивах постарше Fedora), из той же сборки RPM в контейнере `fedora:44`, релиз на GitHub
-с `micontrol-portable.tar.xz`, `micontrol-X.Y.Z-1.fc44.x86_64.rpm` и
-`micontrol_X.Y.Z_amd64.deb` — через `GITHUB_TOKEN`, отдельный токен не нужен.
+Переносной архив и DEB собираются на Ubuntu 24.04 (glibc 2.39). Из одного архива
+два задания в контейнерах `fedora:44` и `fedora:45` независимо собирают RPM.
+У каждого задания своё имя артефакта (`rpm-fc44` или `rpm-fc45`).
+Перед публикацией CI проверяет наличие всех четырёх файлов.
+
+- `micontrol-portable.tar.xz`
+- `micontrol_X.Y.Z_amd64.deb`
+- `micontrol-X.Y.Z-1.fc44.x86_64.rpm`
+- `micontrol-X.Y.Z-1.fc45.x86_64.rpm`
+
+Локально `./scripts/make-rpm.sh --no-build` упакует готовую папку `dist/micontrol-portable`
+для текущей Fedora. Суффикс определяют макросы RPM в системе сборки. Скрипт сохраняет
+пакеты для других версий Fedora в `dist/`.
 
 Файлы пакетов: общие (юнит, `dkms.conf`, ярлыки, обёртка GUI) — `packaging/common/`, спек —
 `packaging/rpm/`, `control` и скрипты установки — `packaging/deb/`. Список `Depends` в `.deb`
