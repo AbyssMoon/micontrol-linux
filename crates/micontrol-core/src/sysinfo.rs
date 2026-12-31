@@ -59,6 +59,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn redmibook_2025_detection_is_independent_of_bios() {
+        for sku in ["TM2411", "TM2411-63081", "TM2409"] {
+            for bios in ["", "unknown"] {
+                let info = SysInfo {
+                    vendor: "XIAOMI".into(),
+                    sku: sku.into(),
+                    bios_version: bios.into(),
+                    ..Default::default()
+                };
+                assert!(info.is_redmibook_2025(), "SKU {sku}, BIOS {bios:?}");
+                assert!(!info.is_tm2121());
+            }
+        }
+    }
+
+    #[test]
     fn tm2121_by_board_or_sku_independent_of_bios() {
         let mut info = SysInfo {
             vendor: "TIMI".into(),
