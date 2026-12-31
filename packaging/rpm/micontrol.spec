@@ -35,6 +35,7 @@ kernel module built by DKMS.
 install -d %{buildroot}/opt/micontrol
 cp -a %{bundle}/{bin,lib,plugins,qml} %{buildroot}/opt/micontrol/
 
+install -Dm755 %{pkgsrc}/install-acpi-call.sh %{buildroot}/opt/micontrol/install-acpi-call.sh
 install -Dm755 %{pkgsrc}/micontrol-gui %{buildroot}%{_bindir}/micontrol-gui
 ln -s ../../opt/micontrol/bin/micontrol %{buildroot}%{_bindir}/micontrol
 
@@ -55,15 +56,9 @@ install -d %{buildroot}%{_sharedstatedir}/micontrol
 install -Dm644 %{licfile} %{buildroot}%{_defaultlicensedir}/micontrol/LICENSE
 
 %post
-# Модуль — под все ядра, для которых есть kernel-devel (в том числе под
-# установленное, но ещё не загруженное); новые ядра DKMS подхватит сам.
-dkms status -m acpi_call -v %{acpi_ver} | grep -q . || dkms add -m acpi_call -v %{acpi_ver} || :
-for k in /lib/modules/*; do
-    [ -e "$k/build" ] || continue
-    dkms install -m acpi_call -v %{acpi_ver} -k "$(basename "$k")" || \
-        echo "micontrol: не удалось собрать acpi_call для $(basename "$k")" >&2
-done
-modprobe acpi_call || :
+upgrade=no
+[ "$1" -eq 1 ] || upgrade=yes
+/opt/micontrol/install-acpi-call.sh %{acpi_ver} "$upgrade" || :
 %systemd_post micontrold.service
 if [ $1 -eq 1 ]; then
     systemctl enable --now micontrold.service || :
@@ -93,6 +88,10 @@ fi
 %dir %{_sharedstatedir}/micontrol
 
 %changelog
+* Thu Dec 31 2026 AbyssMoon <7919805+AbyssMoon@users.noreply.github.com> - 0.1.7-1
+- Штатные профили TM2121 и диагностика модуля acpi_call
+- Очистка старой записи DKMS после обновления
+
 * Wed Oct 14 2026 AbyssMoon <7919805+AbyssMoon@users.noreply.github.com> - 0.1.5-1
 - Лимиты мощности режимов определяются на самом ноутбуке
 - Значки в меню разделов

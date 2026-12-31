@@ -39,6 +39,9 @@ pub struct Status {
     pub backend: String,
     /// Сырое значение режима из прошивки (см. [`PerfMode::from_raw`]).
     pub perf_mode: Option<u8>,
+    /// Режим можно показать, но переключение из приложения недоступно.
+    #[serde(default)]
+    pub perf_read_only: bool,
     pub mic_enabled: Option<bool>,
     /// Значение, которое сейчас сообщает прошивка.
     pub charge_limit_raw: Option<u8>,

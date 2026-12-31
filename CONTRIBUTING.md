@@ -3,13 +3,17 @@
 ## Проверить свою модель
 
 Больше всего проекту нужны данные с других ноутбуков Xiaomi / REDMI Book. Проверка
-только читает регистры и ничего не меняет:
+только читает данные прошивки и ничего не меняет.
 
 ```sh
 git clone https://github.com/AbyssMoon/micontrol-linux && cd micontrol-linux
-./scripts/build-acpi_call.sh        # нужны заголовки ядра и gcc/make
+./scripts/build-acpi_call.sh        # пропустите на TM2121, иначе нужны заголовки ядра и gcc/make
 sudo ./scripts/probe-hw.sh          # → build/probe/
 ```
+
+На TM2121 скрипт читает `odvp1…3` через Intel DPTF. Для проверки Fn+K сохраните
+`calls.txt` до и после каждого нажатия под разными именами. Укажите, был ли подключён
+блок питания. Вызывать `_WED` вручную не нужно — он может переключить профиль ещё раз.
 
 Если модуль не загружается (`Key was rejected by service` / `Required key not available`),
 у вас включён Secure Boot: подпишите модуль своим ключом MOK или проверьте с выключенным

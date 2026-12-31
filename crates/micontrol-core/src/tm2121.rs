@@ -1,6 +1,6 @@
 //! Xiaomi Book Pro 16 2022. DSDT NTDP(STNM) → SSDT1 ODVP.
-//! SSDT12 EV20(0x16) меняет STNM при обработке уведомления от _Q24.
-use crate::backend::{parse_acpi_call_int, AcpiCall, Backend, Error, Result};
+//! SSDT12 EV20() меняет STNM в ветке EVFN = 0x16 при чтении события _WED(0x20).
+use crate::backend::{parse_acpi_call_int, AcpiCall, Backend, Error, Result, ACPI_CALL_PATH};
 use crate::protocol::{PerfMode, BUF_LEN};
 use std::{fs, thread, time::Duration};
 
@@ -49,17 +49,32 @@ fn select(target: u8, mut current: u8, mut step: impl FnMut(u8) -> Result<u8>) -
     }
 }
 
-fn cycle(current: u8) -> Result<u8> {
-    // Старый acpi_call разыменовывает NULL для методов без Return.
-    if fs::read_to_string("/sys/module/acpi_call/version")
-        .unwrap_or_default()
-        .trim()
-        != include_str!("../../../third_party/acpi_call/VERSION").trim()
-    {
-        return Err(Error::Acpi(
-            "TM2121: загрузите acpi_call из этой сборки и перезагрузите ноутбук".into(),
-        ));
+fn check_module(available: bool, version: &str) -> Result<()> {
+    let required = include_str!("../../../third_party/acpi_call/VERSION").trim();
+    if !available {
+        return Err(Error::Acpi(format!(
+            "Для смены профиля из MI Control нужен acpi_call {required}. Проверьте сборку и загрузку модуля."
+        )));
     }
+    // Старый acpi_call разыменовывает NULL для методов без Return.
+    if version.trim() != required {
+        return Err(Error::Acpi(format!(
+            "Загружен другой acpi_call. Установите комплектный модуль {required} и перезагрузите ноутбук."
+        )));
+    }
+    Ok(())
+}
+
+/// Чтение через DPTF доступно независимо от состояния модуля.
+pub fn check_switching() -> Result<()> {
+    check_module(
+        std::path::Path::new(ACPI_CALL_PATH).exists(),
+        &fs::read_to_string("/sys/module/acpi_call/version").unwrap_or_default(),
+    )
+}
+
+fn cycle(current: u8) -> Result<u8> {
+    check_switching()?;
     let acpi = AcpiCall::new(None)?;
     let ec = || parse_acpi_call_int(&acpi.eval(r"\_SB.PC00.LPCB.H_EC.FUNR 0x16")?);
     if ec()? != u64::from(current) || read_mode()? != current {
@@ -101,6 +116,17 @@ impl Backend for Tm2121 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn switching_requires_the_bundled_module() {
+        let version = include_str!("../../../third_party/acpi_call/VERSION");
+        assert!(check_module(true, version).is_ok());
+        assert!(check_module(false, version).is_err());
+        assert!(check_module(true, "").is_err());
+        assert!(check_module(true, "1.2.2").is_err());
+        let source = include_str!("../../../third_party/acpi_call/acpi_call.c");
+        assert!(source.contains(&format!("MODULE_VERSION(\"{}\")", version.trim())));
+    }
+
     #[test]
     fn fn_k_snapshots() {
         let modes = [[0, 0, 1], [1, 0, 0], [0, 1, 0], [0, 0, 1]].map(|b| decode(b).unwrap());

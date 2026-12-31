@@ -4,7 +4,7 @@
 //! * сохраняет выбранный лимит заряда и режим производительности;
 //! * повторно применяет лимит после загрузки, выхода из сна и смены
 //!   источника питания (как `CPowerPowerChargeProtectGuard` в оригинале);
-//! * переключает режим производительности по Fn+K;
+//! * на RedmiBook 2025 переключает режим по Fn+K, на TM2121 читает его через DPTF;
 //! * отключает тачпад;
 //! * считает нажатия спецкнопки и Fn+F7 (команды запускает интерфейс).
 
@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use micontrol_core::acpi_events;
+use micontrol_core::{acpi_events, tm2121};
 use micontrol_core::backend::{self, AcpiCall, Backend, Mock};
 use micontrol_core::device::Device;
 use micontrol_core::ipc::{ModePl1, Request, Response, Status, DEFAULT_SOCKET};
@@ -56,6 +56,7 @@ struct Daemon {
     saved: Saved,
     state_path: PathBuf,
     sysinfo: SysInfo,
+    mock: bool,
     debug: bool,
     cpu_power_w: Option<f64>,
     /// Счётчик нажатий спецкнопки — команду по нему запускает интерфейс.
@@ -85,6 +86,9 @@ impl Daemon {
     /// Подтягивает PL1 в MSR к значению DTT; при выключенной синхронизации
     /// возвращает значение BIOS.
     fn sync_pl1(&mut self) {
+        if self.mock || self.sysinfo.is_tm2121() {
+            return;
+        }
         let Some(msr) = power::msr_pl1() else { return };
         let target = if self.saved.pl1_sync {
             power::dtt_pl1()
@@ -134,7 +138,10 @@ impl Daemon {
         }
         let mut errors = Vec::new();
         let perf_mode = ok(&mut errors, self.device.perf_mode(), "режим");
-        let (mic_enabled, charge_limit_raw, battery_health) = if self.sysinfo.is_tm2121() {
+        let tm2121 = self.sysinfo.is_tm2121();
+        let perf_read_only = tm2121 && !self.mock
+            && (perf_mode.is_none() || ok(&mut errors, tm2121::check_switching(), "режим").is_none());
+        let (mic_enabled, charge_limit_raw, battery_health) = if tm2121 {
             (None, None, None)
         } else {
             (
@@ -146,6 +153,7 @@ impl Daemon {
         Status {
             backend: self.device.describe(),
             perf_mode,
+            perf_read_only,
             mic_enabled,
             charge_limit_raw,
             charge_limit: self.saved.charge_limit,
@@ -415,7 +423,7 @@ fn main() {
     let backend: Box<dyn Backend> = if mock {
         Box::new(Mock::default())
     } else if tm2121 {
-        Box::new(micontrol_core::tm2121::Tm2121)
+        Box::new(tm2121::Tm2121)
     } else {
         match AcpiCall::new(method) {
             Ok(b) => Box::new(b),
@@ -437,6 +445,7 @@ fn main() {
         saved: saved.unwrap_or_default(),
         state_path,
         sysinfo,
+        mock,
         debug,
         cpu_power_w: None,
         button_presses: 0,

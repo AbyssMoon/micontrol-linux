@@ -39,6 +39,7 @@ ApplicationWindow {
     }
 
     // Строки состояния — в подсказке и в меню трея.
+    readonly property bool canSetPerf: ctl.connected && !ctl.perfReadOnly
     readonly property string trayModeLine: ctl.connected ? "Режим: " + (win.modeTitle[ctl.perfMode] || "?")
                                                          : "Нет связи с демоном"
     readonly property string trayCpuLine: ctl.cpuTemp < 0 ? "" :
@@ -93,30 +94,30 @@ ApplicationWindow {
             Platform.MenuItemGroup { id: trayModes }
             Platform.MenuItem {
                 text: "Тихий"; checkable: true; group: trayModes
-                checked: ctl.perfMode === "silent"; enabled: ctl.connected
+                checked: ctl.perfMode === "silent"; enabled: win.canSetPerf
                 onTriggered: ctl.setPerf("silent")
             }
             Platform.MenuItem {
                 text: "Баланс"; checkable: true; group: trayModes
                 visible: !ctl.redmibook2025
-                checked: ctl.perfMode === "balance"; enabled: ctl.connected
+                checked: ctl.perfMode === "balance"; enabled: win.canSetPerf
                 onTriggered: ctl.setPerf("balance")
             }
             Platform.MenuItem {
                 text: "Авто"; checkable: true; group: trayModes
                 visible: ctl.redmibook2025
-                checked: ctl.perfMode === "auto"; enabled: ctl.connected
+                checked: ctl.perfMode === "auto"; enabled: win.canSetPerf
                 onTriggered: ctl.setPerf("auto")
             }
             Platform.MenuItem {
                 text: "Турбо"; checkable: true; group: trayModes
-                checked: ctl.perfMode === "turbo"; enabled: ctl.connected
+                checked: ctl.perfMode === "turbo"; enabled: win.canSetPerf
                 onTriggered: ctl.setPerf("turbo")
             }
             Platform.MenuItem {
                 visible: !ctl.tm2121
                 text: "Максимум"; checkable: true; group: trayModes
-                checked: ctl.perfMode === "full_speed"; enabled: ctl.connected
+                checked: ctl.perfMode === "full_speed"; enabled: win.canSetPerf
                 onTriggered: ctl.setPerf("full_speed")
             }
             Platform.MenuItem {
@@ -438,7 +439,7 @@ ApplicationWindow {
                         spacing: 14
 
                         Label {
-                            text: ctl.tm2121 ? "TM2121 · Intel DPTF · экспериментально" : "Производительность"
+                            text: "Производительность"
                             font.pixelSize: 16
                             font.bold: true
                         }
@@ -464,17 +465,19 @@ ApplicationWindow {
                                     Layout.preferredWidth: 1
                                     imageSize: 64
                                     image: "img/mode_" + mode + ".svg"
-                                    caption: win.modeTitle[mode] + (ctl.tm2121 ? " · " + ({ balance: 1, silent: 2, turbo: 3 })[mode] : "")
+                                    caption: win.modeTitle[mode]
                                     // Пробел держит высоту плитки, пока лимит режима не известен.
                                     subtitle: win.modePower(mode, ctl.pl1Sync, ctl.acOnline !== 0) || (ctl.pl1Dtt > 0 ? " " : "")
                                     accent: win.modeColor[mode]
                                     checked: ctl.perfMode === mode
-                                    enabled: ctl.connected
+                                    enabled: win.canSetPerf
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 400
                                     ToolTip.text: {
+                                        if (ctl.tm2121)
+                                            return "Штатный профиль «" + win.modeTitle[mode] + "» · Fn+K";
                                         if (ctl.pl1Dtt <= 0)
-                                            return ctl.tm2121 ? "Предварительное название режима EC" : win.modeHint[mode];
+                                            return win.modeHint[mode];
                                         const ac = win.modePower(mode, ctl.pl1Sync, true) || "ещё не известно";
                                         const dc = win.modePower(mode, ctl.pl1Sync, false) || "ещё не известно";
                                         return win.modeHint[mode] + "\nЛимит CPU от сети: " + ac + "\nОт батареи: " + dc;
@@ -751,11 +754,14 @@ ApplicationWindow {
 
                         // Выбор лимита.
                         Label {
-                            text: ctl.tm2121 ? "Лимит заряда на TM2121 недоступен" : "Заряжать до"
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            text: ctl.tm2121 ? "MI Control не управляет лимитом заряда на TM2121." : "Заряжать до"
                             font.pixelSize: 15
                             font.bold: true
                         }
                         RowLayout {
+                            visible: !ctl.tm2121
                             Layout.fillWidth: true
                             spacing: 12
 
@@ -821,6 +827,7 @@ ApplicationWindow {
                         }
                         // Подписи делений.
                         Item {
+                            visible: !ctl.tm2121
                             Layout.fillWidth: true
                             Layout.rightMargin: 142
                             implicitHeight: 16
@@ -839,6 +846,7 @@ ApplicationWindow {
 
                         // Быстрый выбор.
                         RowLayout {
+                            visible: !ctl.tm2121
                             spacing: 8
                             Repeater {
                                 model: [
@@ -896,12 +904,19 @@ ApplicationWindow {
                         spacing: 12
 
                         Label {
-                            text: ctl.tm2121 ? "Индикатор микрофона на TM2121 недоступен" : "Микрофон"
+                            text: "Микрофон"
                             font.pixelSize: 16
                             font.bold: true
                         }
 
+                        Label {
+                            visible: ctl.tm2121
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            text: "На TM2121 микрофон можно отключить в настройках звука системы. Управление индикатором пока недоступно."
+                        }
                         RowLayout {
+                            visible: !ctl.tm2121
                             spacing: 10
 
                             ModeTile {
@@ -1009,17 +1024,20 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             opacity: 0.7
-                            text: "Назначьте клавишам любые команды — они запустятся при нажатии, "
+                            text: ctl.tm2121 ? "Назначение команд на спецкнопки пока недоступно на TM2121."
+                                  : "Назначьте клавишам любые команды — они запустятся при нажатии, "
                                   + "пока MI Control работает (значок в трее)."
                         }
 
                         KeyCommand {
+                            visible: !ctl.tm2121
                             key: 0
                             icon: "img/special_button.svg"
                             title: "Кнопка в правом верхнем углу"
                             command: ctl.buttonCommand
                         }
                         KeyCommand {
+                            visible: !ctl.tm2121
                             key: 1
                             icon: "img/fn_f7.svg"
                             title: "Fn+F7"
@@ -1027,6 +1045,7 @@ ApplicationWindow {
                         }
 
                         Label {
+                            visible: !ctl.tm2121
                             text: "Примеры (нажмите, чтобы подставить в последнее поле, где был курсор):"
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
@@ -1042,6 +1061,7 @@ ApplicationWindow {
                             ]
                             delegate: Label {
                                 required property var modelData
+                                visible: !ctl.tm2121
                                 text: "<a href=\"#\"><tt>" + modelData.cmd + "</tt></a> — " + modelData.hint
                                 onLinkActivated: if (win.lastKeyField) win.lastKeyField.text = modelData.cmd
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -1081,8 +1101,11 @@ ApplicationWindow {
                             textFormat: Text.MarkdownText
                             onLinkActivated: link => Qt.openUrlExternally(link)
                             text: "## MI Control для Linux\n\n"
-                                + "Управление функциями ноутбуков Xiaomi и RedmiBook: режимы производительности, "
-                                + "защита батареи, микрофон, тачпад.\n\n"
+                                + (ctl.tm2121
+                                   ? "Xiaomi Book Pro 16 2022 (TM2121). Профили «Тихий», «Баланс» и «Турбо» "
+                                     + "переключаются через обработчик Fn+K. Текущий профиль сообщает Intel DPTF.\n\n"
+                                   : "Управление функциями ноутбуков Xiaomi и RedmiBook: режимы производительности, "
+                                     + "защита батареи, микрофон, тачпад.\n\n")
                                 + "Порт [MI Control Utility](https://github.com/loginsinex/micontrol) (© loginsin, 2025) "
                                 + "на Rust и Qt. Значения лимитов заряда сверены с ACPI-таблицами RedmiBook 2025 "
                                 + "(метод WMAA) и [Arch Wiki](https://wiki.archlinux.org/title/Xiaomi_RedmiBook_Pro_16_2025).\n\n"

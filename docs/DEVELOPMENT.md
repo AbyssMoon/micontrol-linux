@@ -16,14 +16,16 @@
             ┌──────┴───────┐
             │  micontrold  │   root
             └──┬────────┬──┘
-   /proc/acpi/call    /sys/class/powercap (PL1, энергия CPU)
+   /proc/acpi/call    sysfs (DPTF, powercap)
         │
-  acpi_call.ko → ACPI \_SB.PC00.WMID.WMAA → EC ноутбука
+  acpi_call.ko
+        ├── REDMI Book 2025 → WMID.WMAA
+        └── TM2121 → H_EC.FUNR и H_EC._Q24 при смене профиля
 ```
 
 | Крейт | Что внутри |
 |---|---|
-| `micontrol-core` | `protocol` — формат буфера и значения; `backend` — транспорт (`AcpiCall`, `Mock`); `device` — операции с проверкой; `ipc` — JSON-протокол; `power` — RAPL/powercap; `sysinfo` — DMI. |
+| `micontrol-core` | Протокол прошивки, бэкенды `AcpiCall`, `Tm2121` и `Mock`, проверка операций, JSON-протокол IPC, RAPL/powercap и DMI. |
 | `micontrold` | Демон: обслуживает сокет, хранит настройки (`state.json`), раз в 2 с следит за сном, сменой питания, PL1 и считает мощность CPU; запоминает PL1 DTT каждого режима от сети и от батареи (`mode_pl1`), когда режим и питание не менялись 30 с, а значение устоялось. |
 | `micontrol-cli` | Клиент демона и прямой доступ к `acpi_call` для отладки. |
 | `micontrol-gui` | QObject `Controller` (cxx-qt) + QML. Батарею, частоту и температуру читает сам из sysfs — root для этого не нужен. |
@@ -77,8 +79,8 @@ export MICONTROL_SOCKET=$XDG_RUNTIME_DIR/micontrol-dev.sock
 QT_QPA_PLATFORM=offscreen ./target/debug/micontrol-gui --page 1 --screenshot out.png
 ```
 
-`--page N` — номер вкладки (0 производительность, 1 батарея, 2 микрофон, 3 система,
-4 о программе). Сообщения «No native SystemTrayIcon» в offscreen — норма.
+`--page N` — номер вкладки (0 производительность, 1 батарея, 2 микрофон, 3 тачпад,
+4 спецкнопки, 5 система, 6 о программе). Сообщения «No native SystemTrayIcon» в offscreen — норма.
 
 ## Отладка на ноутбуке
 
@@ -90,6 +92,11 @@ QT_QPA_PLATFORM=offscreen ./target/debug/micontrol-gui --page 1 --screenshot out
 | Произвольный вызов через него | `micontrol dbg get 0x10 0x02` | нет |
 | Перезапустить демон после пересборки | `touch build/dev-restart` | нет |
 | Лог отладочного демона | `build/daemon.log` | нет |
+
+На [TM2121](FIRMWARE.md#tm2121) `micontrol probe` и `scripts/probe-hw.sh` читают профиль
+из DPTF без загрузки модуля и вызовов WMAA. Скрипт дополнительно сохраняет ACPI-таблицы
+и версию загруженного модуля, если она доступна. Для сравнения профилей делайте снимок
+после каждого Fn+K, копируя `build/probe/calls.txt` перед следующим запуском.
 
 `dev-daemon.sh` грузит `build/acpi_call/acpi_call.ko`, запускает `target/debug/micontrold
 --debug` на `/run/micontrol-dev.sock` (права 0600, владелец — пользователь, вызвавший
@@ -130,7 +137,7 @@ iasl -d DSDT SSDT*      # затем grep -l WMAA *.dsl
 ```json
 {"result": "ok", "status": {
   "backend": "acpi_call: \\_SB_.PC00.WMID.WMAA",
-  "perf_mode": 9, "mic_enabled": true,
+  "perf_mode": 9, "perf_read_only": false, "mic_enabled": true,
   "charge_limit_raw": 1, "charge_limit": "p80", "battery_health": 100,
   "pl1_sync": false, "pl1_msr_w": 28, "pl1_dtt_w": 65, "pl2_w": 115, "cpu_power_w": 4.0,
   "errors": [],
@@ -140,7 +147,9 @@ iasl -d DSDT SSDT*      # затем grep -l WMAA *.dsl
 {"result": "error", "message": "ошибка ACPI: режим «balance» не поддерживается этой моделью …"}
 ```
 
-- `perf_mode` и `charge_limit_raw` — сырые байты прошивки (неизвестные значения не теряются).
+- `perf_mode` и `charge_limit_raw` — сырые байты WMAA. На TM2121 `perf_mode` получен из DPTF.
+- При `perf_read_only: true` клиент показывает доступный профиль, блокирует переключение
+  в окне и трее и выводит причину из `errors`. Демон также проверяет модуль перед каждым шагом.
 - `charge_limit` — что демон сохранил и поддерживает; в прошивке может стоять другое.
 - `errors` — ошибки чтения отдельных функций; статус при этом всё равно отдаётся.
 - Все новые поля `Status` помечайте `#[serde(default)]`, чтобы старые клиенты и демоны
@@ -165,13 +174,16 @@ iasl -d DSDT SSDT*      # затем grep -l WMAA *.dsl
 
 ## Как добавить модель
 
-- Модели различаются по DMI: `SysInfo::is_redmibook_2025()` (SKU `TM24*`) скрывает
-  «Баланс» и показывает «Авто», и включает таблицу замеров `powerTable` в `Main.qml`.
-- Для новой модели нужны вывод `probe-hw.sh` и разбор её `WMAA`: значения режимов
-  и лимитов могут отличаться. Отличия заводите отдельными методами в `SysInfo`,
-  а не проверками SKU по месту.
-- Таблицу `powerTable` заполняйте только реальными замерами (`measure-modes.sh`) и
-  показывайте только для модели, на которой мерили.
+- Соберите данные через `probe-hw.sh`. Проверьте путь Fn+K в ACPI-таблицах, сопоставьте
+  показания до и после нажатия. Смена профиля может происходить в самой прошивке.
+- Вынесите распознавание в `SysInfo`. REDMI Book 2025 определяется по префиксу `TM24` в SKU.
+  У Xiaomi/TIMI модель `TM2121` ищем как отдельное слово в `board_name` или `product_sku`.
+  Для этих моделей версия BIOS служит справочной информацией.
+- Для REDMI Book 2025 демон обрабатывает событие Fn+K `0x28` и выбирает следующий профиль
+  через WMAA. Для TM2121 переключает прошивка, GUI опрашивает демон раз в секунду даже
+  в трее. Не добавляйте повторный вызов обработчика после физического нажатия.
+- Подтверждайте названия и доступность функций для конкретной модели. Лимиты мощности
+  демон запоминает по измерениям на ноутбуке, см. `mode_pl1`.
 
 ## Релиз
 
@@ -192,8 +204,17 @@ iasl -d DSDT SSDT*      # затем grep -l WMAA *.dsl
 ведётся вручную: при новых зависимостях Qt проверьте `.deb` в контейнере `ubuntu:24.04`
 (`apt install ./dist/micontrol_*.deb`, затем `ldd` на `/opt/micontrol/bin/micontrol-gui`). Тег, не совпадающий с версией в `Cargo.toml`, сборку останавливает.
 
-Если меняется `third_party/acpi_call/VERSION`, обновление пакета оставит старую версию модуля
-в DKMS — её надо удалять в `%post` спека и в `packaging/deb/postinst`.
+### Обновление acpi_call
+
+При смене версии согласуйте `third_party/acpi_call/VERSION` и `MODULE_VERSION` в C.
+Общий сценарий `packaging/common/install-acpi-call.sh` вызывается из DEB и RPM.
+Он проверяет версию на диске для каждого ядра с заголовками. При обновлении запись
+1.2.2 удаляется только после успешной установки замены и проверки, что ни для одного
+ядра в DKMS она уже не активна. Сторонние конфигурации и другие версии сохраняются.
+Если версия в памяти отличается от установленной, сценарий предлагает перезагрузку.
+
+Проверка без root и изменений системного DKMS — `./scripts/test-acpi-call-install.sh`.
+При следующей смене версии модуля проверьте переход со старой версии в этом тесте.
 
 ## Известные проблемы и долги
 

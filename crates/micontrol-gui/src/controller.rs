@@ -29,6 +29,7 @@ pub mod qobject {
         /// Имя режима (`silent`, `turbo`, …) или пусто, если неизвестен.
         #[qproperty(QString, perf_mode)]
         #[qproperty(i32, perf_raw)]
+        #[qproperty(bool, perf_read_only)]
         /// -1 — неизвестно, 0 — выключен, 1 — включён.
         #[qproperty(i32, mic_state)]
         /// -1 — wpctl недоступен, 0 — звук идёт, 1 — микрофон заглушён в системе.
@@ -122,6 +123,7 @@ pub struct ControllerRust {
     backend: QString,
     perf_mode: QString,
     perf_raw: i32,
+    perf_read_only: bool,
     mic_state: i32,
     system_mic_muted: i32,
     charge_limit: QString,
@@ -167,6 +169,7 @@ impl Default for ControllerRust {
             backend: QString::default(),
             perf_mode: QString::default(),
             perf_raw: -1,
+            perf_read_only: false,
             mic_state: -1,
             system_mic_muted: -1,
             charge_limit: QString::default(),
@@ -386,6 +389,7 @@ impl qobject::Controller {
             .and_then(PerfMode::from_raw)
             .map_or("", PerfMode::name);
         self.as_mut().set_perf_raw(perf_raw);
+        self.as_mut().set_perf_read_only(s.perf_read_only);
         self.as_mut().set_perf_mode(QString::from(perf_name));
 
         self.as_mut()

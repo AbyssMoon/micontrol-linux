@@ -19,8 +19,8 @@ const USAGE: &str = "\
   pl1sync on|off                 копировать лимит мощности режима (DTT) в MSR PL1
   touchpad on|off|toggle         тачпад; toggle удобно повесить на сочетание клавиш
 
-напрямую через acpi_call (нужен root, демон не нужен):
-  probe [--mock]                 прочитать все известные регистры и показать сырые ответы
+напрямую без демона (для вызовов acpi_call нужен root):
+  probe [--mock]                 прочитать режим DPTF на TM2121 или регистры WMAA
   raw get|set CMD ARG [ARG2] [--mock]
                                  произвольный вызов, числа в hex или dec (0x10 / 16)
 
@@ -54,17 +54,22 @@ fn print_status(s: &Status) {
         None => "—".into(),
     };
     println!("Режим:         {perf}");
-    let mic = s.mic_enabled.map(|v| if v { "вкл" } else { "выкл" }).unwrap_or("—");
-    println!("Микрофон:      {mic}");
-    let raw = s
-        .charge_limit_raw
-        .map(|v| format!("0x{v:02X}"))
-        .unwrap_or_else(|| "—".into());
-    let fw = s
-        .charge_limit_raw
-        .and_then(ChargeLimit::from_raw)
-        .map_or("?", ChargeLimit::name);
-    println!("Лимит заряда:  {fw} (прошивка {raw}, сохранено у демона: {})", s.charge_limit.name());
+    if s.perf_read_only {
+        println!("Переключение из MI Control недоступно");
+    }
+    if !s.sysinfo.is_tm2121() {
+        let mic = s.mic_enabled.map(|v| if v { "вкл" } else { "выкл" }).unwrap_or("—");
+        println!("Микрофон:      {mic}");
+        let raw = s
+            .charge_limit_raw
+            .map(|v| format!("0x{v:02X}"))
+            .unwrap_or_else(|| "—".into());
+        let fw = s
+            .charge_limit_raw
+            .and_then(ChargeLimit::from_raw)
+            .map_or("?", ChargeLimit::name);
+        println!("Лимит заряда:  {fw} (прошивка {raw}, сохранено у демона: {})", s.charge_limit.name());
+    }
     if let (Some(m), Some(d)) = (s.pl1_msr_w, s.pl1_dtt_w) {
         let sync = if s.pl1_sync { "вкл" } else { "выкл" };
         println!("PL1 CPU:       MSR {m} Вт, DTT {d} Вт (синхронизация {sync})");
@@ -184,7 +189,10 @@ fn main() {
             let mut b = micontrol_core::tm2121::Tm2121;
             println!("бэкенд: {}", b.describe());
             match b.perf_mode() {
-                Ok(mode) => println!("Режим DPTF: {mode}"),
+                Ok(mode) => {
+                    let name = PerfMode::from_raw(mode).map_or("?", PerfMode::name);
+                    println!("Режим DPTF: {mode} ({name})");
+                }
                 Err(e) => die(e),
             }
             return;

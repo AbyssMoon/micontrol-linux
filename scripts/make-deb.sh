@@ -20,6 +20,7 @@ rm -rf "$PKG"
 install -d "$PKG/opt/micontrol" "$PKG/usr/bin" "$PKG/var/lib/micontrol"
 cp -a "$BUNDLE"/{bin,lib,plugins,qml} "$PKG/opt/micontrol/"
 
+install -Dm755 "$COMMON/install-acpi-call.sh" "$PKG/opt/micontrol/install-acpi-call.sh"
 install -Dm755 "$COMMON/micontrol-gui" "$PKG/usr/bin/micontrol-gui"
 ln -s ../../opt/micontrol/bin/micontrol "$PKG/usr/bin/micontrol"
 

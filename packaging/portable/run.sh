@@ -35,12 +35,25 @@ cleanup() {
     fi
 }
 
+is_tm2121() {
+    grep -Eiq 'xiaomi|timi' /sys/class/dmi/id/sys_vendor 2>/dev/null &&
+        grep -Eiq '(^|[^[:alnum:]])TM2121([^[:alnum:]]|$)' /sys/class/dmi/id/{board_name,product_sku} 2>/dev/null
+}
+
 ensure_acpi_call() {
     [ -e /proc/acpi/call ] && return 0
     # На TM2121 нужен вариант с поддержкой методов без возвращаемого объекта.
     local ko="$HERE/acpi_call/acpi_call.ko"
-    if [ -f "$ko" ] && grep -iqw TM2121 /sys/class/dmi/id/{board_name,product_sku} 2>/dev/null; then
-        sudo insmod "$ko" && LOADED_MODULE=1 && return 0
+    if is_tm2121; then
+        if [ -f "$ko" ] && sudo insmod "$ko"; then
+            LOADED_MODULE=1
+        elif [ "$(modinfo -F version acpi_call 2>/dev/null)" = "$(cat "$HERE/acpi_call/VERSION")" ] &&
+             sudo modprobe acpi_call; then
+            LOADED_MODULE=1
+        else
+            echo "TM2121: доступно только чтение DPTF. Для переключения соберите ./build-acpi_call.sh" >&2
+        fi
+        return 0
     fi
     # Модуль уже есть в системе (пакет acpi_call) — просто загрузить на время.
     if modinfo acpi_call >/dev/null 2>&1; then
@@ -88,7 +101,7 @@ case "$MODE" in
     probe)
         sudo -v || exit 1
         trap cleanup EXIT HUP INT TERM
-        ensure_acpi_call || exit 1
+        is_tm2121 || ensure_acpi_call || exit 1
         sudo "$HERE/bin/micontrol" probe
         exit
         ;;
